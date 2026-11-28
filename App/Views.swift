@@ -94,6 +94,45 @@ struct Thumbnail: View {
     }
 }
 
+// MARK: プレビュー（拡大表示）
+
+struct SeqID: Identifiable { let seq: Int; var id: Int { seq } }
+
+extension Entry {
+    var isCapture: Bool { if case .capture = self { return true } else { return false } }
+}
+
+struct PreviewSheet: View {
+    @EnvironmentObject var store: SessionStore
+    @Environment(\.dismiss) private var dismiss
+    let seq: Int
+    let onDelete: () -> Void
+    @State private var image: NSImage?
+
+    private var entry: Entry? { store.state.entries.first { $0.seq == seq } }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Color.black
+                if let image { Image(nsImage: image).resizable().scaledToFit() } else { ProgressView() }
+            }
+            HStack {
+                Text("#\(SessionState.seqString(seq))").font(.system(.body, design: .monospaced))
+                Spacer()
+                Button("削除…", role: .destructive, action: onDelete)
+                Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(12)
+        .frame(minWidth: 640, idealWidth: 960, minHeight: 420, idealHeight: 620)
+        .task(id: seq) {
+            image = entry.flatMap { store.url(for: $0) }.flatMap { Thumbnail.load($0, maxPixel: 3840) }
+        }
+        .onChange(of: entry) { if $0 == nil { dismiss() } }
+    }
+}
+
 // MARK: メイン画面
 
 struct ContentView: View {
@@ -101,6 +140,8 @@ struct ContentView: View {
     @EnvironmentObject var store: SessionStore
     @Environment(\.openWindow) private var openWindow
     @State private var showKeys = false
+    @State private var previewSeq: Int?
+    @State private var deleteSeq: Int?
 
     var body: some View {
         HSplitView {
@@ -120,6 +161,21 @@ struct ContentView: View {
                 .background(.bar)
         }
         .sheet(isPresented: $showKeys) { KeyBindingSheet().environmentObject(model) }
+        .sheet(item: Binding(get: { previewSeq.map(SeqID.init) }, set: { previewSeq = $0?.seq })) { id in
+            PreviewSheet(seq: id.seq) { deleteSeq = id.seq }.environmentObject(store)
+        }
+        .confirmationDialog(
+            deleteSeq.map { "#\(SessionState.seqString($0)) を削除しますか？" } ?? "",
+            isPresented: Binding(get: { deleteSeq != nil }, set: { if !$0 { deleteSeq = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("削除", role: .destructive) {
+                if let seq = deleteSeq { store.delete(seq: seq) }
+                if deleteSeq == previewSeq { previewSeq = nil }
+                deleteSeq = nil
+            }
+            Button("キャンセル", role: .cancel) { deleteSeq = nil }
+        } message: { Text("PNG ファイルも削除します。元に戻せません。") }
         .alert("カメラ権限が必要です", isPresented: $model.cameraDenied) {
             Button("システム設定を開く") { DeviceAccess.openSystemSettings() }
             Button("閉じる", role: .cancel) {}
@@ -184,6 +240,15 @@ struct ContentView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 164))], alignment: .leading) {
                     ForEach(store.state.entries, id: \.seq) { entry in
                         Thumbnail(url: store.url(for: entry), entry: entry).id(entry.seq)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if entry.isCapture { previewSeq = entry.seq } }
+                            .contextMenu {
+                                if entry.isCapture {
+                                    Button("プレビュー") { previewSeq = entry.seq }
+                                    Divider()
+                                    Button("削除…", role: .destructive) { deleteSeq = entry.seq }
+                                }
+                            }
                     }
                 }.padding(6)
             }

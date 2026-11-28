@@ -62,4 +62,18 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: w.sessionDirectory!.appendingPathComponent("log/capture.log").path))
         XCTAssertTrue(w.sessionDirectory!.lastPathComponent.hasPrefix("session_"))
     }
+
+    func testDeleteMiddleKeepsSeqAndRemovesFile() async {
+        let store = SessionStore(capturer: FakeCapturer(), writer: SessionWriter())
+        store.start(baseDirectory: base, deviceName: "fake")
+        await store.capture(); await store.capture(); await store.capture()
+        store.delete(seq: 2)
+        XCTAssertEqual(store.state.entries.map(\.seq), [1, 3])
+        XCTAssertEqual(files(store).count, 2)
+        XCTAssertEqual(store.state.nextSeq, 4)       // 振り直さない
+        store.skip()
+        store.delete(seq: 4)                          // スキップは削除しない
+        XCTAssertEqual(store.state.entries.count, 3)
+        store.end()
+    }
 }

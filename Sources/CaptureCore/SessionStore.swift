@@ -121,6 +121,21 @@ public final class SessionStore: ObservableObject {
         status = "#\(SessionState.seqString(seq)) を破棄 — 再撮りしてください"
     }
 
+    /// サムネイルから選んだキャプチャを削除する（任意位置）。連番は振り直さない。
+    /// 末尾を消したときは、再撮りと同じく次の連番がその番号に戻る。
+    public func delete(seq: Int) {
+        guard !isCapturing, case .capture(_, let name)? = state.entries.first(where: { $0.seq == seq }) else { return }
+        let tag = SessionState.seqString(seq)
+        do { try writer.remove(fileName: name) } catch {
+            record("Delete failed #\(tag): \(error.localizedDescription)", .error)
+            return
+        }
+        state.removeCapture(seq: seq)
+        record("Deleted #\(tag)")
+        notify(.retaken, "#\(tag) を削除")
+        status = "#\(tag) を削除"
+    }
+
     public func skip() {
         guard canSkip else { return }
         let seq = state.nextSeq

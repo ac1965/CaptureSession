@@ -59,6 +59,15 @@ public struct SessionState: Equatable, Sendable {
         return entries.removeLast()
     }
 
+    /// 連番を指定してキャプチャを取り除く（任意位置）。他の連番は振り直さない。
+    /// スキップや存在しない連番は何もしない。
+    @discardableResult
+    public mutating func removeCapture(seq: Int) -> Entry? {
+        guard let i = entries.firstIndex(where: { $0.seq == seq }),
+              case .capture = entries[i] else { return nil }
+        return entries.remove(at: i)
+    }
+
     /// 進捗（0...1）。予定枚数が0（無制限）のときは nil。スキップは分母にも分子にも含めない。
     public func progress(expected: Int) -> Double? {
         guard expected > 0 else { return nil }

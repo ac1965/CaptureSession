@@ -76,7 +76,7 @@ GV-HUVC/4KV ──USB 3.0──▶ Mac（CaptureSession：定間隔撮影 → PN
 - **OCR**：Vision フレームワーク（`VNRecognizeTextRequest`）を使う。`recognitionLevel = .accurate`、`recognitionLanguages = ["ja-JP", "en-US"]`、`usesLanguageCorrection = true`。ネットワーク通信は行わない。
 - **層の分け方**：
   - `SessionStore` は純粋なSwiftのまま保つ。タイマーもOCRも持たせない。
-  - 定間隔の起動は、`SessionStore` のキャプチャ操作を呼ぶ別の部品 `AutoCaptureScheduler` に置く（`Sources/CaptureCore/AutoCaptureScheduler.swift`。2026-12-10 に実装。画面には未接続）。
+  - 定間隔の起動は、`SessionStore` のキャプチャ操作を呼ぶ別の部品 `AutoCaptureScheduler` に置く（`Sources/CaptureCore/AutoCaptureScheduler.swift`。2026-12-10 に実装し、画面に接続済み）。
   - OCRは、AVFoundationにもファイルにも依存しない入出力にした別の部品（仮称 `OCRService`）に置く。
   - `OCRService` は仮称（未実装）。設計案の命名に合わせて変えること。
 - **出力（案）**：
@@ -84,7 +84,7 @@ GV-HUVC/4KV ──USB 3.0──▶ Mac（CaptureSession：定間隔撮影 → PN
   - `capture` ディレクトリには置かない。スキップ記録（`0003_SKIPPED.txt`）と拡張子が同じで、紛らわしいため。
   - ログには `日時 [INFO] OCR 0001 confidence=0.93` のように、既存の書式で平均信頼度を記録する。
 - **互換**：第2章の出力先・ファイル名・ログ書式・キー既定値は変えない。
-- **画面側**：自動撮影の開始・停止と間隔（秒）の設定を追加する。手動撮影（Space）、再撮り、スキップは、自動撮影中も使えるようにするか、無効にするかを、設計時に決める（TODO）。
+- **画面側**：自動撮影の開始・停止と、間隔 T・PC側の開始待ち D（秒）の設定を追加した（本窓の「自動撮影」、コントローラ小窓の開始・停止）。手動撮影（Space）、再撮り、スキップは、自動撮影中も使えるようにするか、無効にするかを、設計時に決める（TODO）。
 
 ### 3.3 タイミングの合わせ方
 
@@ -157,7 +157,9 @@ PC側が間隔 T 秒ごとに PageDown を送り、Mac側が T 秒ごとに撮�
 - 第3章（自動撮影・OCR）と付録A（PC側スクリプト）を追加した。
 - 設計案に、自動撮影とOCRの要点の節を追加した。実機の確認結果（第5.1章）も設計案へ反映済み。構成図は未更新。
 - 実装済み：`AutoCaptureScheduler`（`CaptureCore`。テスト8件、`swift test` 17件と `scripts/build_app.sh` が通ることを確認）。時刻は「開始 + 初回待ち + k × 間隔」で求め、遅れを持ち越さない。
-- 未着手：画面からの開始・停止と間隔の設定、`OCRService`、`ocr/` への出力。
+- 画面に接続済み：本窓に「自動撮影」（開始・停止、T、D）、コントローラ小窓に開始・停止。T と D は `UserDefaults` に保存する。セッション終了時は先に自動撮影を止める。
+- 取得失敗時の自動再撮り：同じ回のうちに最大3回、0.5秒おきに撮り直す。次の撮影時刻に間に合わないときと、回数を使い切ったときは、その回をあきらめて ERROR を記録する。失敗した回は連番を使わない（欠番にしない）ので、PC側のページ数とずれる。ずれは `log/capture.log` の `AUTO` 行で確かめる。
+- 未着手：`OCRService`、`ocr/` への出力。実機での自動撮影の動作確認。
 - 暫定：自動撮影中の手動撮影・再撮り・スキップは使える。手動撮影の最中に時刻が来た回は、撮らずに WARN を記録する（第5.2章の14は未確定）。実機では未確認。
 
 ## 7. コミットルール

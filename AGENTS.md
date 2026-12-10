@@ -77,8 +77,9 @@ GV-HUVC/4KV ──USB 3.0──▶ Mac（CaptureSession：定間隔撮影 → PN
 - **層の分け方**：
   - `SessionStore` は純粋なSwiftのまま保つ。タイマーもOCRも持たせない。
   - 定間隔の起動は、`SessionStore` のキャプチャ操作を呼ぶ別の部品 `AutoCaptureScheduler` に置く（`Sources/CaptureCore/AutoCaptureScheduler.swift`。2026-12-10 に実装し、画面に接続済み）。
-  - OCRは、AVFoundationにもファイルにも依存しない入出力にした別の部品（仮称 `OCRService`）に置く。
-  - `OCRService` は仮称（未実装）。設計案の命名に合わせて変えること。
+  - OCRは、別の部品 `OCRService`（`Sources/CaptureCore/OCRService.swift`）に置く。`SessionStore` の `captureObserver` で撮影を受け取り、1枚ずつ順に認識して `ocr/` に保存する。認識の実体は `TextRecognizing`（`VisionTextRecognizer`）で、テストでは差し替える。
+  - 認識と低信頼行の拡大読み直しは、**兄弟リポジトリ `~/Projects/capture2doc/vision-ocr`（Swift パッケージ `VisionOCR`）を共有する**。capture2doc の `ocr.swift` を切り出したもので、capture2doc の実行ファイル `capture2doc-ocr` も同じコードを使う。`Package.swift` が `../capture2doc/vision-ocr` を参照するため、**`capture2doc` を `~/Projects` 直下に置いていないとビルドできない**。
+  - 名前（`AutoCaptureScheduler`・`OCRService`）は実装で確定。設計案の構成図には、まだ無い。
 - **出力（案）**：
   - OCRテキストは `session_YYYYMMDD_HHMMSS/ocr/0001_YYYYMMDD_HHMMSS.txt` に保存する。
   - `capture` ディレクトリには置かない。スキップ記録（`0003_SKIPPED.txt`）と拡張子が同じで、紛らわしいため。
@@ -133,10 +134,10 @@ PC側が間隔 T 秒ごとに PageDown を送り、Mac側が T 秒ごとに撮�
 
 | # | 事項 | 状態 |
 |---|---|---|
-| 7 | Vision で日本語（`ja-JP`）が `.accurate` で使えるか、使える最低のOS。`VNRecognizeTextRequest.supportedRecognitionLanguages(for:revision:)` の結果で確認する | TODO |
+| 7 | Vision で日本語（`ja-JP`）が `.accurate` で使えるか、使える最低のOS。`VNRecognizeTextRequest.supportedRecognitionLanguages(for:revision:)` の結果で確認する | 一部確認（macOS 27.0.1 で、合成画像の日本語を `.accurate` で読めた。最低のOSは未確認） |
 | 8 | 実際の資料（文字サイズ・フォント）での日本語OCR精度と、誤認識の傾向 | TODO |
-| 9 | ネットワークを切った状態（Wi-Fiオフ）でも、OCRが動くか | TODO |
-| 10 | Visionの `.accurate` が、実機のmacOS（27.0.1）で問題なく動くか。他のmacOSバージョンで `.accurate` がクラッシュするという報告が、Apple開発者フォーラム（[Vision 26.7](https://developer.apple.com/forums/thread/850452)）にある | TODO |
+| 9 | ネットワークを切った状態（Wi-Fiオフ）でも、OCRが動くか | TODO（コードにはネットワーク通信が無い。実際に切って確かめる） |
+| 10 | Visionの `.accurate` が、実機のmacOS（27.0.1）で問題なく動くか（動いた。2026-12-10、合成画像）。他のmacOSバージョンで `.accurate` がクラッシュするという報告が、Apple開発者フォーラム（[Vision 26.7](https://developer.apple.com/forums/thread/850452)）にある | 27.0.1 は確認済み。他のバージョンは未確認 |
 | 11 | PCの画面更新から、Macで取得したフレームに反映されるまでの遅延量。公式の数値は確認できていない | TODO（3.3のT/2の余裕が足りるか確認） |
 | 12 | PC側の PowerShell（付録A）が、実際の端末で動くか（実行ポリシー、制約付き言語モード、`Windows.Data.Pdf`によるページ数取得） | TODO |
 | 13 | 日本語の縦書き資料が読めるか。Apple開発者フォーラムに、[縦書きで出力が得られないという質問](https://developer.apple.com/forums/thread/772972)がある | TODO（縦書き資料がある場合のみ） |
@@ -159,7 +160,12 @@ PC側が間隔 T 秒ごとに PageDown を送り、Mac側が T 秒ごとに撮�
 - 実装済み：`AutoCaptureScheduler`（`CaptureCore`。テスト8件、`swift test` 17件と `scripts/build_app.sh` が通ることを確認）。時刻は「開始 + 初回待ち + k × 間隔」で求め、遅れを持ち越さない。
 - 画面に接続済み：本窓に「自動撮影」（開始・停止、T、D）、コントローラ小窓に開始・停止。T と D は `UserDefaults` に保存する。セッション終了時は先に自動撮影を止める。
 - 取得失敗時の自動再撮り：同じ回のうちに最大3回、0.5秒おきに撮り直す。次の撮影時刻に間に合わないときと、回数を使い切ったときは、その回をあきらめて ERROR を記録する。失敗した回は連番を使わない（欠番にしない）ので、PC側のページ数とずれる。ずれは `log/capture.log` の `AUTO` 行で確かめる。
-- 未着手：`OCRService`、`ocr/` への出力。実機での自動撮影の動作確認。
+- 実装済み：`OCRService`（撮影ごとに、1枚ずつ順にOCR → `ocr/0001_YYYYMMDD_HHMMSS.txt` に保存、ログに `OCR 0001 confidence=0.93 lines=… reread=…`）。画面の「OCR」で切り替える（既定は無効。設定に保存）。
+  - 認識は capture2doc の Vision OCR を切り出した共有パッケージ `VisionOCR` を使う（capture2doc 側は `vision-ocr/` に切り出し、`ocr.py` は `swift build` した `capture2doc-ocr` を呼ぶ。出力 JSON は切り出し前と同じことを、合成画像で確認した）。
+  - 撮り直し・削除では、対応する `ocr/` のテキストも消す。認識の最中に撮り直し・削除したときは、結果を捨てる。
+  - 「終了」は、OCR が残っていれば、終わるのを待ってから終える。
+  - 低信頼（0.6未満）の行は、拡大して読み直す（capture2doc と同じ既定）。信頼度の低いページを撮り直す運用は、人が行う。
+- 未着手：実機での自動撮影・OCR の動作確認、`ocr/` を使った後処理（検索や結合）。
 - 暫定：自動撮影中の手動撮影・再撮り・スキップは使える。手動撮影の最中に時刻が来た回は、撮らずに WARN を記録する（第5.2章の14は未確定）。実機では未確認。
 
 ## 7. コミットルール

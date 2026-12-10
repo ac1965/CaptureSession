@@ -84,8 +84,10 @@ public final class SessionStore: ObservableObject {
 
     // MARK: 操作
 
-    public func capture() async {
-        guard canCapture else { return }
+    /// - Returns: PNGを保存できたら true。取得・保存に失敗したとき、開始できないとき、取得中にセッションが終わったときは false。
+    @discardableResult
+    public func capture() async -> Bool {
+        guard canCapture else { return false }
         isCapturing = true
         defer { isCapturing = false }
         let seq = state.nextSeq
@@ -93,7 +95,7 @@ public final class SessionStore: ObservableObject {
         status = "キャプチャ中… #\(tag)"
         do {
             let png = try await capturer.capturePNG()
-            guard isActive else { return }   // 取得中にセッションが終了した
+            guard isActive else { return false }   // 取得中にセッションが終了した
             let name = try writer.writeCapture(png, seq: seq, date: now())
             state.appendCapture(fileName: name)
             record("Captured #\(tag) → \(name)")
@@ -102,10 +104,12 @@ public final class SessionStore: ObservableObject {
             if let expected = Optional(expected), expected > 0, state.captureCount >= expected {
                 status = "予定枚数 \(expected) 枚に到達 — 継続または終了してください"
             }
+            return true
         } catch {
             record("Capture failed #\(tag): \(error.localizedDescription)", .error)
             notify(.failed, "#\(tag) 失敗: \(error.localizedDescription)")
             status = "キャプチャ失敗 #\(tag)"
+            return false
         }
     }
 

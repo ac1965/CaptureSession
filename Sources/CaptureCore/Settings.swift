@@ -65,6 +65,18 @@ public final class SettingsStore {
         set { defaults.set(max(0, newValue), forKey: "expectedCount") }
     }
 
+    /// 自動撮影の間隔 T（秒）。0.5 以上、既定 5。
+    public var autoInterval: Double {
+        get { max(0.5, defaults.object(forKey: "autoInterval") as? Double ?? 5) }
+        set { defaults.set(max(0.5, newValue), forKey: "autoInterval") }
+    }
+
+    /// 自動撮影の、PC側の開始待ち D（秒）。0 以上、既定 10。
+    public var autoStartDelay: Double {
+        get { max(0, defaults.object(forKey: "autoStartDelay") as? Double ?? 10) }
+        set { defaults.set(max(0, newValue), forKey: "autoStartDelay") }
+    }
+
     public var controllerTopmost: Bool {
         get { defaults.object(forKey: "controllerTopmost") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "controllerTopmost") }

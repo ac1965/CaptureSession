@@ -18,11 +18,15 @@ private final class RecordingCapturer: FrameCapturing {
     /// 撮影に要する時間（仮想時計）
     var duration: TimeInterval = 0
     var onCapture: ((Int) -> Void)?
+    /// n 回目（1始まり）の呼び出しを失敗させる
+    var failingCalls: Set<Int> = []
+    var failAlways = false
     init(clock: FakeClock) { self.clock = clock }
     func capturePNG() async throws -> Data {
         times.append(clock.now)
         onCapture?(times.count)
         clock.now += duration
+        if failAlways || failingCalls.contains(times.count) { throw NSError(domain: "t", code: 1) }
         return Data([1])
     }
 }
@@ -126,6 +130,63 @@ final class AutoCaptureSchedulerTests: XCTestCase {
         XCTAssertFalse(r.scheduler.start(.init(interval: 5, initialDelay: -1)))
         XCTAssertFalse(r.scheduler.isRunning)
         XCTAssertEqual(r.store.logLines.filter { $0.level == .warn }.count, 2)
+        r.store.end()
+    }
+
+    func testRetriesAfterFailureWithinTheSameSlot() async {
+        let r = makeRig()
+        r.store.expected = 1
+        r.capturer.failingCalls = [1, 2]
+        r.scheduler.start(.init(interval: 5, initialDelay: 0, maxRetries: 3, retryDelay: 0.5))
+        await waitUntilStopped(r.scheduler)
+        XCTAssertEqual(r.capturer.times, [100, 100.5, 101])
+        XCTAssertEqual(r.store.state.captureCount, 1)
+        XCTAssertEqual(r.store.state.nextSeq, 2)               // 失敗した試行は連番を使わない
+        XCTAssertEqual(r.scheduler.lastStopReason, .reachedExpected)
+        XCTAssertEqual(r.store.logLines.filter { $0.text.contains("再試行します") }.count, 2)
+        r.store.end()
+    }
+
+    func testGivesUpAfterMaxRetriesAndContinuesWithNextSlot() async {
+        let r = makeRig()
+        r.capturer.failAlways = true
+        r.capturer.onCapture = { [scheduler = r.scheduler] n in if n == 4 { scheduler.stop() } }
+        r.scheduler.start(.init(interval: 5, initialDelay: 0, maxRetries: 2, retryDelay: 1))
+        await waitUntilStopped(r.scheduler)
+        XCTAssertEqual(r.capturer.times, [100, 101, 102, 105])  // 1回目 + 再試行2回、次の時刻 105 で再開
+        let giveUps = r.store.logLines.filter { $0.text.contains("AUTO #1 取得できませんでした（再試行 2 回") }
+        XCTAssertEqual(giveUps.count, 1)
+        XCTAssertEqual(giveUps.first?.level, .error)
+        XCTAssertEqual(r.store.state.captureCount, 0)
+        r.store.end()
+    }
+
+    func testDoesNotRetryPastTheNextSlot() async {
+        let r = makeRig()
+        r.capturer.failAlways = true
+        r.capturer.onCapture = { [scheduler = r.scheduler] n in if n == 3 { scheduler.stop() } }
+        r.scheduler.start(.init(interval: 2, initialDelay: 0, maxRetries: 5, retryDelay: 1.5))
+        await waitUntilStopped(r.scheduler)
+        // 100 で失敗 → 101.5 で再試行 → 失敗。101.5 + 1.5 は次の時刻 102 を過ぎるので打ち切り、102 から次の回
+        XCTAssertEqual(r.capturer.times, [100, 101.5, 102])
+        XCTAssertTrue(r.store.logLines.contains { $0.text.contains("次の撮影時刻に間に合わないため") })
+        r.store.end()
+    }
+
+    func testNoRetryWhenDisabled() async {
+        let r = makeRig()
+        r.capturer.failingCalls = [1]
+        r.capturer.onCapture = { [scheduler = r.scheduler] n in if n == 2 { scheduler.stop() } }
+        r.scheduler.start(.init(interval: 5, initialDelay: 0, maxRetries: 0, retryDelay: 0.5))
+        await waitUntilStopped(r.scheduler)
+        XCTAssertEqual(r.capturer.times, [100, 105])
+        r.store.end()
+    }
+
+    func testRejectsNegativeRetrySettings() {
+        let r = makeRig()
+        XCTAssertFalse(r.scheduler.start(.init(interval: 5, initialDelay: 0, maxRetries: -1)))
+        XCTAssertFalse(r.scheduler.start(.init(interval: 5, initialDelay: 0, retryDelay: -1)))
         r.store.end()
     }
 

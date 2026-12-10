@@ -18,4 +18,18 @@ final class SettingsTests: XCTestCase {
         s.controllerAlpha = 0.0
         XCTAssertEqual(s.controllerAlpha, 0.2)
     }
+
+    func testAutoCaptureSettingsDefaultsAndClamp() {
+        let s = SettingsStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        XCTAssertEqual(s.autoInterval, 5)
+        XCTAssertEqual(s.autoStartDelay, 10)
+        s.autoInterval = 0.1
+        s.autoStartDelay = -3
+        XCTAssertEqual(s.autoInterval, 0.5)
+        XCTAssertEqual(s.autoStartDelay, 0)
+        s.autoInterval = 8
+        s.autoStartDelay = 20
+        XCTAssertEqual(s.autoInterval, 8)
+        XCTAssertEqual(s.autoStartDelay, 20)
+    }
 }

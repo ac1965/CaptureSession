@@ -5,6 +5,9 @@ import Foundation
 /// - SessionStore にはタイマーを持たせない（純粋なSwiftのまま保つ）ため、起動は別部品のここに置く。
 /// - 撮影時刻は「開始時刻 + initialDelay + k × interval」で求め、1回ごとの遅れを次回へ持ち越さない。
 ///   PC側のスクロールの中間（T/2 後）に合わせるため、既定の initialDelay は `D - T/2`（3.3）。
+/// - 画像の取得に失敗したときは、同じ回のうちに自動で撮り直す（最大 `maxRetries` 回、`retryDelay` 秒おき）。
+///   次の撮影時刻に間に合わない場合や、回数を使い切った場合は、その回をあきらめて ERROR を記録する。
+///   失敗した回は連番を使わない（欠番にしない）ので、PC側のページ数との対応は、ログで確認すること。
 /// - 手動撮影・再撮り・スキップは、自動撮影中も使える（未確認事項14は暫定。設計時に確定する）。
 ///   手動撮影の最中に次の時刻が来たら、その回は撮らずに WARN を記録して次の時刻を待つ。
 @MainActor
@@ -14,21 +17,37 @@ public final class AutoCaptureScheduler: ObservableObject {
         public var interval: TimeInterval
         /// 開始から1枚目までの待ち（秒）。PC側の開始待ち D − T/2
         public var initialDelay: TimeInterval
+        /// 取得に失敗したときの再試行の最大回数（0 = 再試行しない）
+        public var maxRetries: Int
+        /// 再試行までの待ち（秒）
+        public var retryDelay: TimeInterval
 
         public static let minimumInterval: TimeInterval = 0.5
+        public static let defaultMaxRetries = 3
+        public static let defaultRetryDelay: TimeInterval = 0.5
 
         /// 既定は T = 5 秒、D = 10 秒（AGENTS.md 3.3）。1枚目は 7.5 秒後。
-        public init(interval: TimeInterval = 5, startDelay: TimeInterval = 10) {
+        public init(
+            interval: TimeInterval = 5, startDelay: TimeInterval = 10,
+            maxRetries: Int = defaultMaxRetries, retryDelay: TimeInterval = defaultRetryDelay
+        ) {
             self.interval = interval
             self.initialDelay = max(0, startDelay - interval / 2)
+            self.maxRetries = maxRetries
+            self.retryDelay = retryDelay
         }
 
-        public init(interval: TimeInterval, initialDelay: TimeInterval) {
+        public init(
+            interval: TimeInterval, initialDelay: TimeInterval,
+            maxRetries: Int = defaultMaxRetries, retryDelay: TimeInterval = defaultRetryDelay
+        ) {
             self.interval = interval
             self.initialDelay = initialDelay
+            self.maxRetries = maxRetries
+            self.retryDelay = retryDelay
         }
 
-        var isValid: Bool { interval >= Self.minimumInterval && initialDelay >= 0 }
+        var isValid: Bool { interval >= Self.minimumInterval && initialDelay >= 0 && maxRetries >= 0 && retryDelay >= 0 }
     }
 
     public enum StopReason: Equatable, Sendable {
@@ -97,11 +116,12 @@ public final class AutoCaptureScheduler: ObservableObject {
             guard !Task.isCancelled, isRunning else { return }
             guard store.isActive else { return finish(.sessionEnded) }
 
+            let slot = k + 1
             if store.isCapturing {
-                store.note("AUTO #\(k + 1) 手動撮影中のため、この回は撮りません", level: .warn)
+                store.note("AUTO #\(slot) 手動撮影中のため、この回は撮りません", level: .warn)
             } else {
                 firedCount += 1
-                await store.capture()
+                await captureWithRetry(slot: slot, slotEnd: target + c.interval, c)
             }
             guard !Task.isCancelled, isRunning else { return }
             guard store.isActive else { return finish(.sessionEnded) }
@@ -111,6 +131,31 @@ public final class AutoCaptureScheduler: ObservableObject {
             // 撮影に時間がかかって次の時刻を過ぎた場合は、過ぎた回を飛ばして次の未来の時刻に合わせる。
             let elapsed = uptime() - origin - c.initialDelay
             k = max(k + 1, Int((elapsed / c.interval).rounded(.down)) + 1)
+        }
+    }
+
+    /// 1回分の撮影。失敗したら、次の撮影時刻（slotEnd）までに収まる範囲で撮り直す。
+    private func captureWithRetry(slot: Int, slotEnd: TimeInterval, _ c: Configuration) async {
+        var retries = 0
+        while true {
+            if await store.capture() { return }
+            guard !Task.isCancelled, isRunning, store.isActive else { return }
+            if retries >= c.maxRetries {
+                store.note("AUTO #\(slot) 取得できませんでした（再試行 \(retries) 回。この回は連番を使っていません）", level: .error)
+                return
+            }
+            if uptime() + c.retryDelay >= slotEnd {
+                store.note("AUTO #\(slot) 取得できませんでした（次の撮影時刻に間に合わないため再試行を打ち切り）", level: .error)
+                return
+            }
+            retries += 1
+            store.note("AUTO #\(slot) 取得に失敗したため再試行します（\(retries)/\(c.maxRetries)）", level: .warn)
+            do { try await sleep(c.retryDelay) } catch { return }
+            guard !Task.isCancelled, isRunning, store.isActive else { return }
+            if store.isCapturing {
+                store.note("AUTO #\(slot) 手動撮影中のため、再試行を取りやめます", level: .warn)
+                return
+            }
         }
     }
 

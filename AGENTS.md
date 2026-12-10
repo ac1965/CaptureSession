@@ -206,54 +206,7 @@ PC側が間隔 T 秒ごとに PageDown を送り、Mac側が T 秒ごとに撮�
 - `-Pdf` を指定すると、ページ数から回数（ページ数 − 1）を自動で求める。`-Count` を指定すると、手入力の回数を使う。
 - パスワード付きPDFでは、ページ数の取得に失敗することがある。その場合は `-Count` を使う。
 
-```powershell
-param(
-    [string]$Pdf,                 # PDF のフルパス（ページ数の自動取得に使う）
-    [int]$Count = -1,             # PageDown の回数。指定すると自動取得しない
-    [double]$Interval = 5,        # スクロール間隔 T（秒）
-    [int]$StartDelay = 10         # 開始前の待ち時間 D（秒）
-)
-
-if ($Count -lt 0) {
-    if (-not $Pdf) { Write-Error "-Pdf か -Count のどちらかを指定してください"; exit 1 }
-    try {
-        Add-Type -AssemblyName System.Runtime.WindowsRuntime
-        $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
-        $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType=WindowsRuntime]
-
-        $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-            $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
-            $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-
-        function Await($op, $type) {
-            $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
-            $t.Wait(-1) | Out-Null
-            $t.Result
-        }
-
-        $full  = (Resolve-Path $Pdf).Path
-        $file  = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($full)) ([Windows.Storage.StorageFile])
-        $doc   = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
-        $pages = $doc.PageCount
-        $Count = $pages - 1
-        Write-Host "ページ数: $pages"
-    } catch {
-        Write-Error "ページ数を取得できません。-Count を指定してください: $_"
-        exit 1
-    }
-}
-
-Write-Host "PageDown 回数: $Count / 所要時間の目安: $([int]($Count * $Interval)) 秒"
-Write-Host "$StartDelay 秒後に開始します。Acrobat をクリックして前面にしてください。"
-
-$ws = New-Object -ComObject WScript.Shell
-Start-Sleep -Seconds $StartDelay
-for ($i = 0; $i -lt $Count; $i++) {
-    $ws.SendKeys("{PGDN}")        # 前面のウィンドウに送られる
-    Start-Sleep -Seconds $Interval
-}
-Write-Host "完了"
-```
+スクリプトの本体は [scripts/pc/scroll.ps1](scripts/pc/scroll.ps1)（UTF-8 BOM付き・CRLF。BOM が無いと、Windows PowerShell 5.1 で日本語が文字化けする）。使い方と引数は [docs/pc-scroll.md](docs/pc-scroll.md)。
 
 実行例：
 
@@ -269,14 +222,7 @@ powershell -ExecutionPolicy Bypass -File .\scroll.ps1 -Pdf "C:\work\sample.pdf" 
 
 PowerShell が使えない場合の代替。ページ数の自動取得はできないため、回数は手で書き換える。ダブルクリックで実行し、止めるときはタスクマネージャーで `wscript.exe` を終了する。
 
-```vbscript
-Set ws = CreateObject("WScript.Shell")
-WScript.Sleep 10000              ' 開始前の待ち時間 D（ミリ秒）
-For i = 1 To 50                  ' 回数 N（ページ数 - 1 に書き換える）
-    ws.SendKeys "{PGDN}"
-    WScript.Sleep 5000           ' 間隔 T（ミリ秒）
-Next
-```
+本体は [scripts/pc/scroll.vbs](scripts/pc/scroll.vbs)（ASCIIのみ。冒頭の3つの値を書き換えて使う）。
 
 ### A.4 動かないときの確認点
 

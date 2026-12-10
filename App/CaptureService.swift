@@ -29,6 +29,8 @@ final class CaptureService: NSObject, FrameCapturing, AVCaptureVideoDataOutputSa
     private let ciContext = CIContext()
     private let lock = NSLock()
     private var pending: CheckedContinuation<Data, Error>?
+    /// 要求ごとの通し番号。前の要求のタイムアウトが、次の要求を失敗させないために使う。
+    private var requestID = 0
     private var running = false
 
     override init() {
@@ -110,9 +112,11 @@ final class CaptureService: NSObject, FrameCapturing, AVCaptureVideoDataOutputSa
         return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data, Error>) in
             lock.lock()
             if pending != nil { lock.unlock(); c.resume(throwing: CaptureError.busy); return }
+            requestID += 1
+            let id = requestID
             pending = c
             lock.unlock()
-            frameQueue.asyncAfter(deadline: .now() + 5) { [weak self] in self?.fail(with: CaptureError.timeout) }
+            frameQueue.asyncAfter(deadline: .now() + 5) { [weak self] in self?.failTimeout(requestID: id) }
         }
     }
 
@@ -121,7 +125,15 @@ final class CaptureService: NSObject, FrameCapturing, AVCaptureVideoDataOutputSa
         let c = pending; pending = nil; return c
     }
 
-    private func fail(with error: Error) { take()?.resume(throwing: error) }
+    /// 自分の要求がまだ待っているときだけ失敗にする。フレームが届いて済んだ要求のタイムアウトは何もしない
+    /// （放っておくと、5秒後に届いた次の要求を誤って失敗させる。定間隔の自動撮影で表面化した）。
+    private func failTimeout(requestID id: Int) {
+        lock.lock()
+        guard requestID == id, let c = pending else { lock.unlock(); return }
+        pending = nil
+        lock.unlock()
+        c.resume(throwing: CaptureError.timeout)
+    }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         // 要求が無いときは何もしない（バッファを長く持たない）

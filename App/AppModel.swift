@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let settings = SettingsStore()
     let service = CaptureService()
     let store: SessionStore
+    let auto: AutoCaptureScheduler
 
     @Published var devices: [DeviceInfo] = []
     @Published var deviceID: String = ""
@@ -19,12 +20,18 @@ final class AppModel: ObservableObject {
     @Published var keyBindings: KeyBindings
     @Published var cameraDenied = false
     @Published var statusOverride: String?
+    /// 自動撮影の間隔 T（秒）と、PC側の開始待ち D（秒）
+    @Published var autoInterval: Double
+    @Published var autoStartDelay: Double
 
     private var monitor: Any?
     private var cancellables = Set<AnyCancellable>()
 
     init() {
         store = SessionStore(capturer: service, writer: SessionWriter())
+        auto = AutoCaptureScheduler(store: store)
+        autoInterval = settings.autoInterval
+        autoStartDelay = settings.autoStartDelay
         baseDirectory = settings.baseDirectory
         keyBindings = settings.keyBindings
         store.expected = settings.expectedCount
@@ -96,6 +103,33 @@ final class AppModel: ObservableObject {
         let lines = formats.map { "Format[\($0.index)] \($0.label) fps:\($0.rangeText)" }
         let active = selectedFormat.map { "Active \($0.label) \(FormatOption.fpsLabel(fps))fps" }
         store.start(baseDirectory: baseDirectory, deviceName: deviceName, extraLog: lines + [active].compactMap { $0 })
+    }
+
+    /// 自動撮影を止めてからセッションを終える（止め忘れでログが途切れないように）。
+    func endSession() {
+        auto.stop()
+        store.end()
+    }
+
+    // MARK: 自動撮影
+
+    func setAutoInterval(_ v: Double) {
+        autoInterval = max(AutoCaptureScheduler.Configuration.minimumInterval, v)
+        settings.autoInterval = autoInterval
+    }
+
+    func setAutoStartDelay(_ v: Double) {
+        autoStartDelay = max(0, v)
+        settings.autoStartDelay = autoStartDelay
+    }
+
+    /// 1枚目を撮るまでの待ち（D − T/2）。画面の説明用。
+    var autoFirstShotDelay: Double {
+        AutoCaptureScheduler.Configuration(interval: autoInterval, startDelay: autoStartDelay).initialDelay
+    }
+
+    func startAuto() {
+        auto.start(.init(interval: autoInterval, startDelay: autoStartDelay))
     }
 
     func chooseDirectory() {

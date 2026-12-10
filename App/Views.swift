@@ -215,11 +215,14 @@ struct ContentView: View {
                     VStack(alignment: .leading) {
                         HStack {
                             Button("▶ 開始") { model.startSession() }.disabled(store.isActive)
-                            Button("■ 終了") { store.end() }.disabled(!store.isActive)
+                            Button("■ 終了") { model.endSession() }.disabled(!store.isActive)
                         }
                         Button("コントローラを開く") { openWindow(id: "controller") }
                         ProgressSection()
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                GroupBox("自動撮影") {
+                    AutoCaptureControls().frame(maxWidth: .infinity, alignment: .leading)
                 }
                 GroupBox("キャプチャ操作") {
                     VStack(alignment: .leading) {
@@ -320,6 +323,37 @@ struct ActionButtons: View {
     }
 }
 
+/// 自動撮影の開始・停止と、間隔（T）・PC側の開始待ち（D）の設定。
+struct AutoCaptureControls: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var store: SessionStore
+    @EnvironmentObject var auto: AutoCaptureScheduler
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button { model.startAuto() } label: { Label("自動撮影 開始", systemImage: "timer") }
+                    .disabled(!store.isActive || auto.isRunning)
+                Button { auto.stop() } label: { Label("停止", systemImage: "stop.circle") }
+                    .disabled(!auto.isRunning)
+            }
+            Stepper("間隔 T: \(FormatOption.fpsLabel(model.autoInterval)) 秒",
+                    value: Binding(get: { model.autoInterval }, set: { model.setAutoInterval($0) }),
+                    in: AutoCaptureScheduler.Configuration.minimumInterval...600, step: 0.5)
+                .disabled(auto.isRunning)
+            Stepper("PC側の開始待ち D: \(FormatOption.fpsLabel(model.autoStartDelay)) 秒",
+                    value: Binding(get: { model.autoStartDelay }, set: { model.setAutoStartDelay($0) }),
+                    in: 0...600, step: 1)
+                .disabled(auto.isRunning)
+            Text(auto.isRunning
+                 ? "撮影中: \(auto.firedCount) 回目まで実行（失敗時は自動で撮り直します）"
+                 : "開始の \(FormatOption.fpsLabel(model.autoFirstShotDelay)) 秒後に1枚目、以降 T 秒ごと。PC側のスクリプトと同時に開始してください。")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct KeyBindingSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -367,12 +401,13 @@ struct ControllerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
             HStack {
                 Button("▶ 開始") { model.startSession() }.disabled(store.isActive)
-                Button("■ 終了") { store.end() }.disabled(!store.isActive)
+                Button("■ 終了") { model.endSession() }.disabled(!store.isActive)
                 Spacer()
                 Toggle("最前面", isOn: $topmost)
                 Slider(value: $alpha, in: 0.2...1.0) { Text("透明度") }.frame(width: 90)
             }
             ActionButtons()
+            ControllerAutoRow()
             // 状況は1行にまとめる（直前の連番・枚数・ステータス）
             HStack(spacing: 10) {
                 Text(store.state.entries.last.map { "直前 #" + SessionState.seqString($0.seq) } ?? "直前 —")
@@ -388,6 +423,23 @@ struct ControllerView: View {
         .onAppear { topmost = model.settings.controllerTopmost; alpha = model.settings.controllerAlpha }
         .onChange(of: topmost) { model.settings.controllerTopmost = $0 }
         .onChange(of: alpha) { model.settings.controllerAlpha = $0 }
+    }
+}
+
+/// コントローラ小窓の自動撮影の操作（設定は本窓で行う）。
+struct ControllerAutoRow: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var store: SessionStore
+    @EnvironmentObject var auto: AutoCaptureScheduler
+
+    var body: some View {
+        HStack {
+            Button { model.startAuto() } label: { Label("自動撮影", systemImage: "timer").frame(maxWidth: .infinity) }
+                .disabled(!store.isActive || auto.isRunning)
+            Button { auto.stop() } label: { Label("停止", systemImage: "stop.circle").frame(maxWidth: .infinity) }
+                .disabled(!auto.isRunning)
+            Text("T \(FormatOption.fpsLabel(model.autoInterval)) 秒").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

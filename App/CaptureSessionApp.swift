@@ -10,11 +10,13 @@ struct CaptureSessionApp: App {
             ContentView()
                 .environmentObject(model)
                 .environmentObject(model.store)
+                .environmentObject(model.auto)
         }
         Window("Controller", id: "controller") {
             ControllerView()
                 .environmentObject(model)
                 .environmentObject(model.store)
+                .environmentObject(model.auto)
         }
         .windowResizability(.contentMinSize)
     }

@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
         baseDirectory = settings.baseDirectory
         keyBindings = settings.keyBindings
         store.expected = settings.expectedCount
+        if settings.ocrEnabled { ocr.warmUp() }
         installKeyMonitor()
         // 操作結果を音でも知らせる（ウィンドウが隠れていても分かる）
         store.$feedback.compactMap { $0 }.sink { f in
@@ -122,6 +123,7 @@ final class AppModel: ObservableObject {
     func setOCREnabled(_ on: Bool) {
         ocr.isEnabled = on
         settings.ocrEnabled = on
+        if on { ocr.warmUp() }
     }
 
     // MARK: 自動撮影

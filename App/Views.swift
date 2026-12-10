@@ -365,7 +365,9 @@ struct OCRControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("撮影後にOCRして ocr/ に保存", isOn: Binding(get: { ocr.isEnabled }, set: { model.setOCREnabled($0) }))
-            Text(ocr.pendingCount > 0
+            Text(ocr.isEnabled && !ocr.isWarm
+                 ? "OCR を準備しています…（初回は十数秒かかります）"
+                 : ocr.pendingCount > 0
                  ? "OCR 待ち \(ocr.pendingCount) 件"
                  : "結果は最終版ではありません。固有名詞・数値・条番号は目視で確認してください。")
                 .font(.caption).foregroundStyle(.secondary)

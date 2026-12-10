@@ -210,6 +210,9 @@ PC側が間隔 T 秒ごとに PageDown を送り、Mac側が T 秒ごとに撮�
 ### A.2 PowerShell 版（`scroll.ps1`）
 
 - Windows PowerShell 5.1（標準の `powershell.exe`）用。PowerShell 7 では、ページ数の取得が動かない。
+- 実行すると、PDF を Acrobat で開き（`/A "page=1&view=Fit&pagemode=none&navpanes=0"`）、ウィンドウを HDMI 側のディスプレイへ移して最大化し、**スタンバイ（Enter 待ち）** になる。Enter で、Acrobat を前面にして、開始待ちのあと PageDown を始める。Mac 側の自動撮影は、Enter と同時に開始する。
+- 「単一ページ」表示は、Acrobat にコマンドラインの指定が見つからず、スクリプトからは設定できない。手で設定する（2026-12-11 に Web で調べた範囲では、確認できる情報は存在しない）。
+- 引数は `-Display`（表示するディスプレイ）、`-FullScreen`、`-NoOpen`、`-NoStandby`。
 - `-Pdf` を指定すると、ページ数から回数（ページ数 − 1）を自動で求める。`-Count` を指定すると、手入力の回数を使う。
 - パスワード付きPDFでは、ページ数の取得に失敗することがある。その場合は `-Count` を使う。
 

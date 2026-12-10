@@ -3,7 +3,7 @@
 CaptureSession（HDMIキャプチャ映像から連番スナップショットを取得するmacOSアプリ）の開発指針です。
 
 - 主題：Python/tkinter から Swift への移行（2026-10-10 に主要部分が完了）
-- 拡張：エアギャップ環境のPC画面を、定間隔で自動撮影し、Mac側でOCRする機能（2026-12-10 に追加。設計案には未反映）
+- 拡張：エアギャップ環境のPC画面を、定間隔で自動撮影し、Mac側でOCRする機能（2026-12-10 に追加。設計案には要点を反映済み。構成図は未更新）
 
 ## 1. 設計の正本
 
@@ -52,9 +52,9 @@ CaptureSession（HDMIキャプチャ映像から連番スナップショット�
 - マイクの entitlement は付けない案。実機では、付けない構成で動作した。
 - Hardened Runtime は有効（ad-hoc署名）。Developer ID署名と公証は、有料のDeveloper Program に加入するまで行わない。
 
-## 3. 拡張計画：定間隔の自動撮影とOCR（提案・設計案に未反映）
+## 3. 拡張計画：定間隔の自動撮影とOCR（提案。設計案には要点を反映済み）
 
-> この章は、2026-12-10 の検討結果の記録です。設計案には未反映なので、実装の前に設計案を更新するか、作成者に確認すること（第1章）。
+> この章は、2026-12-10 の検討結果の記録です。設計案には、同日に要点（方針・タイミング・未確認事項）の節を追加した。設計案の構成図には、`AutoCaptureScheduler` と `OCRService` がまだ無い。部品を増やすときは、図を更新するか、作成者に確認すること（第1章）。
 
 ### 3.1 目的と運用
 
@@ -76,9 +76,9 @@ GV-HUVC/4KV ──USB 3.0──▶ Mac（CaptureSession：定間隔撮影 → PN
 - **OCR**：Vision フレームワーク（`VNRecognizeTextRequest`）を使う。`recognitionLevel = .accurate`、`recognitionLanguages = ["ja-JP", "en-US"]`、`usesLanguageCorrection = true`。ネットワーク通信は行わない。
 - **層の分け方**：
   - `SessionStore` は純粋なSwiftのまま保つ。タイマーもOCRも持たせない。
-  - 定間隔の起動は、`SessionStore` のキャプチャ操作を呼ぶ別の部品（仮称 `AutoCaptureScheduler`）に置く。
+  - 定間隔の起動は、`SessionStore` のキャプチャ操作を呼ぶ別の部品 `AutoCaptureScheduler` に置く（`Sources/CaptureCore/AutoCaptureScheduler.swift`。2026-12-10 に実装。画面には未接続）。
   - OCRは、AVFoundationにもファイルにも依存しない入出力にした別の部品（仮称 `OCRService`）に置く。
-  - 上の名前は仮称。設計案の命名に合わせて変えること。
+  - `OCRService` は仮称（未実装）。設計案の命名に合わせて変えること。
 - **出力（案）**：
   - OCRテキストは `session_YYYYMMDD_HHMMSS/ocr/0001_YYYYMMDD_HHMMSS.txt` に保存する。
   - `capture` ディレクトリには置かない。スキップ記録（`0003_SKIPPED.txt`）と拡張子が同じで、紛らわしいため。
@@ -154,7 +154,11 @@ PC側が間隔 T 秒ごとに PageDown を送り、Mac側が T 秒ごとに撮�
 
 ### 2026-12-10（拡張の検討）
 
-- 第3章（自動撮影・OCR）と付録A（PC側スクリプト）を追加した。**実装は未着手**。設計案への反映も未了。
+- 第3章（自動撮影・OCR）と付録A（PC側スクリプト）を追加した。
+- 設計案に、自動撮影とOCRの要点の節を追加した。実機の確認結果（第5.1章）も設計案へ反映済み。構成図は未更新。
+- 実装済み：`AutoCaptureScheduler`（`CaptureCore`。テスト8件、`swift test` 17件と `scripts/build_app.sh` が通ることを確認）。時刻は「開始 + 初回待ち + k × 間隔」で求め、遅れを持ち越さない。
+- 未着手：画面からの開始・停止と間隔の設定、`OCRService`、`ocr/` への出力。
+- 暫定：自動撮影中の手動撮影・再撮り・スキップは使える。手動撮影の最中に時刻が来た回は、撮らずに WARN を記録する（第5.2章の14は未確定）。実機では未確認。
 
 ## 7. コミットルール
 

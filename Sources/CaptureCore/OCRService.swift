@@ -10,10 +10,13 @@ public final class OCRService: ObservableObject {
     @Published public var isEnabled: Bool
     /// 認識待ち（認識中を含む）の枚数
     @Published public private(set) var pendingCount = 0
+    /// 認識の準備（モデルの読み込み）が済んだ。`warmUp()` を呼ぶまでは false
+    @Published public private(set) var isWarm = false
 
     private let store: SessionStore
     private let recognizer: TextRecognizing
     private var tail: Task<Void, Never>?
+    private var warmTask: Task<Void, Never>?
 
     public init(store: SessionStore, recognizer: TextRecognizing, isEnabled: Bool = false) {
         self.store = store
@@ -21,6 +24,22 @@ public final class OCRService: ObservableObject {
         self.isEnabled = isEnabled
         store.captureObserver = { [weak self] seq, fileName, png in
             self?.enqueue(seq: seq, fileName: fileName, png: png)
+        }
+    }
+
+    /// Vision の準備を始める（初回の認識が十数秒かかるのを、撮影の前に済ませる）。何度呼んでも、実行は1回だけ。
+    public func warmUp() {
+        guard warmTask == nil else { return }
+        let recognizer = recognizer
+        warmTask = Task { [weak self] in
+            let start = ContinuousClock.now
+            await recognizer.warmUp()
+            guard let self else { return }
+            self.isWarm = true
+            if self.store.isActive {
+                let seconds = Double((ContinuousClock.now - start).components.seconds)
+                self.store.note("OCR の準備ができました（\(String(format: "%.0f", seconds)) 秒）")
+            }
         }
     }
 
@@ -41,6 +60,7 @@ public final class OCRService: ObservableObject {
 
     private func process(seq: Int, fileName: String, png: Data) async {
         defer { pendingCount -= 1 }
+        await warmTask?.value      // 準備の最中に、同時に読み込みを始めない
         let tag = SessionState.seqString(seq)
         do {
             let result = try await recognizer.recognize(png: png)

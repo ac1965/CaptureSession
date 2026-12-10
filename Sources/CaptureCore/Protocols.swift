@@ -25,6 +25,12 @@ public struct OCRResult: Equatable, Sendable {
 /// PNG画像からテキストを読み取る（実体は Vision）。ネットワーク通信は行わない。
 public protocol TextRecognizing: AnyObject, Sendable {
     func recognize(png: Data) async throws -> OCRResult
+    /// 最初の認識は、モデルの読み込みで十数秒かかることがある。使い始める前に済ませておくための呼び出し（失敗しても何もしない）。
+    func warmUp() async
+}
+
+public extension TextRecognizing {
+    func warmUp() async {}
 }
 
 public enum LogLevel: String, Sendable {

@@ -11,10 +11,21 @@ private final class PNGCapturer: FrameCapturing {
 private final class FakeRecognizer: TextRecognizing, @unchecked Sendable {
     var delays: [UInt64] = []        // ナノ秒（呼び出し順）
     var fail = false
+    var warmUpDelay: UInt64 = 0
     private let lock = NSLock()
     private var calls = 0
+    private(set) var events: [String] = []
+    var warmUpCount: Int { lock.lock(); defer { lock.unlock() }; return events.filter { $0 == "warm-end" }.count }
+    private func log(_ e: String) { lock.lock(); events.append(e); lock.unlock() }
+
+    func warmUp() async {
+        log("warm-start")
+        try? await Task.sleep(nanoseconds: warmUpDelay)
+        log("warm-end")
+    }
     func recognize(png: Data) async throws -> OCRResult {
         lock.lock(); calls += 1; let n = calls; lock.unlock()
+        log("recognize-\(n)")
         if n <= delays.count { try await Task.sleep(nanoseconds: delays[n - 1]) }
         if fail { throw NSError(domain: "t", code: 1, userInfo: [NSLocalizedDescriptionKey: "boom"]) }
         return OCRResult(text: "text-\(n)", averageConfidence: 0.93, lineCount: 2, rereadCount: 1)
@@ -125,6 +136,30 @@ final class OCRServiceTests: XCTestCase {
         XCTAssertEqual(ocrFiles(store), [])
         XCTAssertTrue(store.logLines.contains { $0.level == .error && $0.text.contains("OCR failed #0001: boom") })
         XCTAssertEqual(ocr.pendingCount, 0)
+        store.end()
+    }
+
+    func testWarmUpRunsOnceAndFirstRecognitionWaitsForIt() async {
+        let rec = FakeRecognizer()
+        rec.warmUpDelay = 150_000_000
+        let (store, ocr) = rig(recognizer: rec)
+        XCTAssertFalse(ocr.isWarm)
+        ocr.warmUp(); ocr.warmUp()                       // 2回呼んでも、準備は1回
+        await store.capture()
+        await ocr.waitUntilIdle()
+        XCTAssertTrue(ocr.isWarm)
+        XCTAssertEqual(rec.warmUpCount, 1)
+        XCTAssertEqual(rec.events, ["warm-start", "warm-end", "recognize-1"])   // 準備が済んでから認識する
+        XCTAssertTrue(store.logLines.contains { $0.text.contains("OCR の準備ができました") })
+        store.end()
+    }
+
+    func testRecognitionWorksWithoutWarmUp() async {
+        let (store, ocr) = rig()
+        await store.capture()
+        await ocr.waitUntilIdle()
+        XCTAssertEqual(ocrFiles(store).count, 1)
+        XCTAssertFalse(ocr.isWarm)
         store.end()
     }
 

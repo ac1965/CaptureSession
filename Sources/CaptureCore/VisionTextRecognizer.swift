@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import VisionOCR
 
@@ -19,6 +20,22 @@ public final class VisionTextRecognizer: TextRecognizing {
                              averageConfidence: OCRText.quality(lines),
                              lineCount: lines.count,
                              rereadCount: lines.filter(\.reread).count)
+        }.value
+    }
+
+    /// 日本語と英数字を含む小さな画像を1枚読み、モデルを読み込ませておく。結果は使わない。
+    public func warmUp() async {
+        let options = options
+        await Task.detached(priority: .utility) {
+            let image = NSImage(size: NSSize(width: 480, height: 120), flipped: true) { rect in
+                NSColor.white.setFill(); rect.fill()
+                let font = NSFont.systemFont(ofSize: 40)
+                NSAttributedString(string: "文字認識 OCR 123", attributes: [.font: font, .foregroundColor: NSColor.black])
+                    .draw(at: NSPoint(x: 20, y: 30))
+                return true
+            }
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            _ = try? VisionOCR.recognize(cg, options: options)
         }.value
     }
 }

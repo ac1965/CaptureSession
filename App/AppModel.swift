@@ -10,6 +10,7 @@ final class AppModel: ObservableObject {
     let service = CaptureService()
     let store: SessionStore
     let auto: AutoCaptureScheduler
+    let ocr: OCRService
 
     @Published var devices: [DeviceInfo] = []
     @Published var deviceID: String = ""
@@ -30,6 +31,7 @@ final class AppModel: ObservableObject {
     init() {
         store = SessionStore(capturer: service, writer: SessionWriter())
         auto = AutoCaptureScheduler(store: store)
+        ocr = OCRService(store: store, recognizer: VisionTextRecognizer(), isEnabled: settings.ocrEnabled)
         autoInterval = settings.autoInterval
         autoStartDelay = settings.autoStartDelay
         baseDirectory = settings.baseDirectory
@@ -106,9 +108,20 @@ final class AppModel: ObservableObject {
     }
 
     /// 自動撮影を止めてからセッションを終える（止め忘れでログが途切れないように）。
+    /// OCR が残っていれば、終わるのを待ってから終える（待たずに終えると、保存されない結果が出る）。
     func endSession() {
         auto.stop()
-        store.end()
+        guard store.isActive else { return }
+        Task {
+            if ocr.pendingCount > 0 { store.note("OCR の完了を待っています（残り \(ocr.pendingCount) 件）") }
+            await ocr.waitUntilIdle()
+            store.end()
+        }
+    }
+
+    func setOCREnabled(_ on: Bool) {
+        ocr.isEnabled = on
+        settings.ocrEnabled = on
     }
 
     // MARK: 自動撮影

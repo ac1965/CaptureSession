@@ -224,6 +224,9 @@ struct ContentView: View {
                 GroupBox("自動撮影") {
                     AutoCaptureControls().frame(maxWidth: .infinity, alignment: .leading)
                 }
+                GroupBox("OCR") {
+                    OCRControls().frame(maxWidth: .infinity, alignment: .leading)
+                }
                 GroupBox("キャプチャ操作") {
                     VStack(alignment: .leading) {
                         ActionButtons()
@@ -348,6 +351,23 @@ struct AutoCaptureControls: View {
             Text(auto.isRunning
                  ? "撮影中: \(auto.firedCount) 回目まで実行（失敗時は自動で撮り直します）"
                  : "開始の \(FormatOption.fpsLabel(model.autoFirstShotDelay)) 秒後に1枚目、以降 T 秒ごと。PC側のスクリプトと同時に開始してください。")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// 撮影のたびにOCRして、セッションの `ocr/` に保存する（端末内で処理し、ネットワークには出ない）。
+struct OCRControls: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var ocr: OCRService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("撮影後にOCRして ocr/ に保存", isOn: Binding(get: { ocr.isEnabled }, set: { model.setOCREnabled($0) }))
+            Text(ocr.pendingCount > 0
+                 ? "OCR 待ち \(ocr.pendingCount) 件"
+                 : "結果は最終版ではありません。固有名詞・数値・条番号は目視で確認してください。")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

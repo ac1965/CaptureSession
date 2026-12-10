@@ -11,6 +11,7 @@ struct CaptureSessionApp: App {
                 .environmentObject(model)
                 .environmentObject(model.store)
                 .environmentObject(model.auto)
+                .environmentObject(model.ocr)
         }
         Window("Controller", id: "controller") {
             ControllerView()

@@ -77,6 +77,12 @@ public final class SettingsStore {
         set { defaults.set(max(0, newValue), forKey: "autoStartDelay") }
     }
 
+    /// 撮影のたびにOCRして `ocr/` に保存する。既定は無効（未確認事項の実機確認が済むまで）。
+    public var ocrEnabled: Bool {
+        get { defaults.object(forKey: "ocrEnabled") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "ocrEnabled") }
+    }
+
     public var controllerTopmost: Bool {
         get { defaults.object(forKey: "controllerTopmost") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "controllerTopmost") }

@@ -52,10 +52,30 @@ public final class SessionWriter: SessionWriting {
         return name
     }
 
+    /// OCRテキストは、対応するPNGと同じ名前の `.txt`（`0001_YYYYMMDD_HHMMSS.txt`）。
+    /// `capture/` には置かない（スキップ記録 `0003_SKIPPED.txt` と紛らわしいため）。`ocr/` は初めて書くときに作る。
+    public func writeOCR(_ text: String, forCapture fileName: String) throws -> String {
+        guard let session = sessionDirectory else { throw CocoaError(.fileNoSuchFile) }
+        let dir = session.appendingPathComponent("ocr", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = Self.ocrFileName(forCapture: fileName)
+        try Data(text.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)
+        return name
+    }
+
+    public static func ocrFileName(forCapture fileName: String) -> String {
+        (fileName as NSString).deletingPathExtension + ".txt"
+    }
+
+    /// 撮影ファイルを消すときは、対応するOCRテキストも消す（残すと、画像の無いテキストが残る）。
     public func remove(fileName: String) throws {
         guard let dir = captureDirectory else { return }
         let url = dir.appendingPathComponent(fileName)
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        if fileName.hasSuffix(".png"), let session = sessionDirectory {
+            let ocr = session.appendingPathComponent("ocr").appendingPathComponent(Self.ocrFileName(forCapture: fileName))
+            if FileManager.default.fileExists(atPath: ocr.path) { try FileManager.default.removeItem(at: ocr) }
+        }
     }
 
     public func log(_ message: String, level: LogLevel, date: Date) {

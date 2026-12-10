@@ -27,6 +27,9 @@ public final class SessionStore: ObservableObject {
         public let level: LogLevel
     }
 
+    /// 撮影に成功するたびに呼ばれる（OCRService が使う）。PNG のデータをそのまま渡す。
+    public var captureObserver: ((_ seq: Int, _ fileName: String, _ png: Data) -> Void)?
+
     private let capturer: FrameCapturing
     private let writer: SessionWriting
     private let now: () -> Date
@@ -100,6 +103,7 @@ public final class SessionStore: ObservableObject {
             state.appendCapture(fileName: name)
             record("Captured #\(tag) → \(name)")
             notify(.captured, "#\(tag) 保存")
+            captureObserver?(seq, name, png)
             status = "#\(tag) キャプチャ完了"
             if let expected = Optional(expected), expected > 0, state.captureCount >= expected {
                 status = "予定枚数 \(expected) 枚に到達 — 継続または終了してください"
@@ -154,6 +158,23 @@ public final class SessionStore: ObservableObject {
     }
 
     public func note(_ message: String, level: LogLevel = .info) { record(message, level) }
+
+    /// OCR結果を `ocr/` に保存し、ログに平均信頼度を残す（OCRService から呼ばれる）。
+    /// 認識している間に、撮り直し・削除・セッション終了で、対応するキャプチャが無くなっていたら保存しない。
+    /// - Returns: 保存したら true
+    @discardableResult
+    public func saveOCR(_ result: OCRResult, forSeq seq: Int, fileName: String) -> Bool {
+        let tag = SessionState.seqString(seq)
+        guard isActive, state.entries.contains(.capture(seq: seq, fileName: fileName)) else { return false }
+        do {
+            _ = try writer.writeOCR(result.text, forCapture: fileName)
+        } catch {
+            record("OCR failed #\(tag): \(error.localizedDescription)", .error)
+            return false
+        }
+        record("OCR \(tag) confidence=\(String(format: "%.2f", result.averageConfidence)) lines=\(result.lineCount) reread=\(result.rereadCount)")
+        return true
+    }
 
     private func notify(_ kind: Feedback.Kind, _ text: String) {
         feedbackCount += 1

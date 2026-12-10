@@ -10,9 +10,13 @@ let package = Package(
         .library(name: "CaptureCore", targets: ["CaptureCore"]),
         .library(name: "CaptureObjC", targets: ["CaptureObjC"]),
     ],
+    dependencies: [
+        // macOS Vision による日本語OCR（capture2doc と共有する Swift パッケージ。兄弟リポジトリを参照する）
+        .package(path: "../capture2doc/vision-ocr"),
+    ],
     targets: [
-        // 状態管理・ファイル出力・設定
-        .target(name: "CaptureCore"),
+        // 状態管理・ファイル出力・設定・OCR
+        .target(name: "CaptureCore", dependencies: [.product(name: "VisionOCR", package: "vision-ocr")]),
         // NSException を Swift のエラーに変換する薄いラッパー
         .target(name: "CaptureObjC"),
         .testTarget(name: "CaptureCoreTests", dependencies: ["CaptureCore"]),

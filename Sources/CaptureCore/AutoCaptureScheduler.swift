@@ -60,6 +60,10 @@ public final class AutoCaptureScheduler: ObservableObject {
     /// 開始してから撮影を試みた回数（撮れなかった回は含めない）
     @Published public private(set) var firedCount = 0
     @Published public private(set) var lastStopReason: StopReason?
+    /// 開始した時刻（`now()` と同じ単調増加の秒数）。動いていないときは nil。画面のカウントダウン用。
+    @Published public private(set) var origin: TimeInterval?
+    /// 動いているときの設定。画面のカウントダウン用。
+    @Published public private(set) var activeConfiguration: Configuration?
 
     private let store: SessionStore
     private let uptime: () -> TimeInterval
@@ -79,6 +83,9 @@ public final class AutoCaptureScheduler: ObservableObject {
         self.sleep = sleep
     }
 
+    /// 現在の時刻（`origin` と同じ単調増加の秒数）
+    public func now() -> TimeInterval { uptime() }
+
     /// 開始する。セッションが始まっていないとき、設定が不正なとき、すでに動いているときは何もしない。
     @discardableResult
     public func start(_ configuration: Configuration = Configuration()) -> Bool {
@@ -87,11 +94,13 @@ public final class AutoCaptureScheduler: ObservableObject {
             store.note("AUTO 設定が不正です interval=\(configuration.interval) initialDelay=\(configuration.initialDelay)", level: .warn)
             return false
         }
+        let origin = uptime()
+        self.origin = origin
+        activeConfiguration = configuration
         isRunning = true
         firedCount = 0
         lastStopReason = nil
         store.note("AUTO start interval=\(configuration.interval) initialDelay=\(configuration.initialDelay)")
-        let origin = uptime()
         task = Task { [weak self] in
             await self?.run(configuration, origin: origin)
         }
@@ -163,6 +172,8 @@ public final class AutoCaptureScheduler: ObservableObject {
         task?.cancel()
         task = nil
         isRunning = false
+        origin = nil
+        activeConfiguration = nil
         lastStopReason = reason
         let why: String
         switch reason {

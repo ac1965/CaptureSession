@@ -298,7 +298,7 @@ struct ProgressSection: View {
         let font: Font = emphasized ? .system(size: 13, weight: .medium) : .caption
         let style: HierarchicalShapeStyle = emphasized ? .primary : .secondary
         if let p = store.progress {
-            ProgressView(value: p)
+            ProgressView(value: p).tint(.green)
             Text("\(store.state.captureCount) / \(store.expected)  (\(Int(p * 100))%)").font(font).foregroundStyle(style)
         } else {
             Text("\(store.state.captureCount) PNG").font(font).foregroundStyle(style)
@@ -348,12 +348,77 @@ struct AutoCaptureControls: View {
                     value: Binding(get: { model.autoStartDelay }, set: { model.setAutoStartDelay($0) }),
                     in: 0...600, step: 1)
                 .disabled(auto.isRunning)
+            if auto.isRunning {
+                AutoCountdown(delay: model.autoStartDelay, expectedPageDowns: max(store.expected - 1, 0))
+            }
             Text(auto.isRunning
                  ? "撮影中: \(auto.firedCount) 回目まで実行（失敗時は自動で撮り直します）"
                  : "開始の \(FormatOption.fpsLabel(model.autoFirstShotDelay)) 秒後に1枚目、以降 T 秒ごと。PC側のスクリプトと同時に開始してください。")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// 自動撮影のカウントダウン。PC側スクリプトの表示と見比べて、開始のずれを確かめる。
+/// 経過時間は「開始ボタンを押した時刻 = PC側で Enter を押した時刻」を 0 とする。
+/// PC側の PageDown は、経過 D + j×T 秒（j = 0 から）。Mac側の撮影は、経過 D − T/2 + k×T 秒（k = 0 から）。
+struct AutoCountdown: View {
+    @EnvironmentObject var auto: AutoCaptureScheduler
+    let delay: Double                 // PC側の開始待ち D
+    let expectedPageDowns: Int        // PC側の PageDown 回数（予定枚数 − 1）。0 なら上限なし扱い
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.1)) { _ in
+            if let origin = auto.origin, let c = auto.activeConfiguration {
+                let t = auto.now() - origin
+                let shot = Self.next(after: t, first: c.initialDelay, interval: c.interval, limit: nil)!
+                let pc = Self.next(after: t, first: delay, interval: c.interval,
+                                   limit: expectedPageDowns > 0 ? expectedPageDowns : nil)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("経過").font(.caption).foregroundStyle(.secondary)
+                        Text(Self.clock(t)).font(.system(size: 22, weight: .semibold, design: .monospaced))
+                        Spacer(minLength: 0)
+                    }
+                    row("Mac 次の撮影", icon: "camera", color: .accentColor,
+                        remain: shot.at - t, span: shot.span, index: shot.index + 1, label: "枚目")
+                    if let pc {
+                        row("PC 次の PageDown", icon: "arrow.down.to.line", color: .blue,
+                            remain: pc.at - t, span: pc.span, index: pc.index + 1, label: "回目")
+                    } else {
+                        Text("PC 次の PageDown: 予定回数を終えました").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, icon: String, color: Color, remain: Double, span: Double, index: Int, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(title, systemImage: icon).font(.caption)
+                Text("\(index) \(label)").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(String(format: "%.1f 秒", max(remain, 0)))
+                    .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(remain <= 1 ? color : .primary)
+            }
+            ProgressView(value: min(max(1 - remain / max(span, 0.001), 0), 1)).tint(color)
+        }
+    }
+
+    /// t より後で最初の予定時刻。`span` は直前の予定からの間隔（最初は開始からの時間）。
+    static func next(after t: Double, first: Double, interval: Double, limit: Int?) -> (at: Double, index: Int, span: Double)? {
+        let k = t <= first ? 0 : Int(((t - first) / interval).rounded(.up))
+        if let limit, k >= limit { return nil }
+        let at = first + Double(k) * interval
+        return (at, k, k == 0 ? max(first, 0.001) : interval)
+    }
+
+    static func clock(_ t: Double) -> String {
+        let m = Int(t) / 60
+        return String(format: "%02d:%04.1f", m, t - Double(m * 60))
     }
 }
 
@@ -461,6 +526,9 @@ struct ControllerAutoRow: View {
             Button { auto.stop() } label: { Label("停止", systemImage: "stop.circle").frame(maxWidth: .infinity) }
                 .disabled(!auto.isRunning)
             Text("T \(FormatOption.fpsLabel(model.autoInterval)) 秒").font(.caption).foregroundStyle(.secondary)
+        }
+        if auto.isRunning {
+            AutoCountdown(delay: model.autoStartDelay, expectedPageDowns: max(store.expected - 1, 0))
         }
     }
 }

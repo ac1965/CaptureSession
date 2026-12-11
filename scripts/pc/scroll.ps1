@@ -185,17 +185,46 @@ if (-not $NoStandby) {
     [void](Read-Host "Enter で開始（中止: Ctrl + C）")
 }
 
+# ---------------------------------------------------------------- カウントダウン
+# 目標の経過秒（Enter を 0 とする）まで、残りを進捗バーと秒数で表示して待つ。時計は Stopwatch で、ずれが積もらない。
+function Wait-Until($sw, [double]$target, [double]$span, [string]$activity, [string]$status) {
+    while ($true) {
+        $now = $sw.Elapsed.TotalSeconds
+        $remain = $target - $now
+        if ($remain -le 0) { break }
+        $pct = [int][Math]::Min(100, [Math]::Max(0, (1 - $remain / [Math]::Max($span, 0.001)) * 100))
+        Write-Progress -Activity $activity -Status ("{0}  残り {1:N1} 秒  /  経過 {2}" -f $status, $remain, (Format-Clock $now)) -PercentComplete $pct
+        Start-Sleep -Milliseconds ([int][Math]::Min(100, [Math]::Max($remain * 1000, 1)))
+    }
+}
+function Format-Clock([double]$t) { $m = [int][Math]::Floor($t / 60); "{0:00}:{1:00.0}" -f $m, ($t - $m * 60) }
+
 # ---------------------------------------------------------------- 自動スクロール
 if ($acro) {
     [void]$ws.AppActivate($acro.Id)         # Acrobat を前面にする（キー入力は前面のウィンドウに届く）
 } else {
     Write-Host "Acrobat を前面にできません。開始待ちの間に、Acrobat をクリックして前面にしてください。"
 }
-Write-Host "$StartDelay 秒後に PageDown を始めます。（中止: Ctrl + C）"
-Start-Sleep -Seconds $StartDelay
-for ($i = 1; $i -le $Count; $i++) {
-    $ws.SendKeys("{PGDN}")        # 前面のウィンドウに送られる
-    Write-Host "PageDown $i / $Count"
-    Start-Sleep -Milliseconds ([int]($Interval * 1000))
+# 進捗バーの色。Mac 側の「PC 次の PageDown」の青に合わせる。
+# 変えるときは、ここの ProgressBackgroundColor（バーの地の色）と ProgressForegroundColor（文字の色）を ConsoleColor の名前で指定する。
+$pd = $Host.PrivateData
+$oldBg = $null; $oldFg = $null
+if ($pd -and $pd.PSObject.Properties['ProgressBackgroundColor']) {
+    $oldBg = $pd.ProgressBackgroundColor; $oldFg = $pd.ProgressForegroundColor
+    $pd.ProgressBackgroundColor = 'Blue'
+    $pd.ProgressForegroundColor = 'White'
 }
-Write-Host "完了"
+
+# Enter を押した時刻を 0 とする。Mac 側の「自動撮影 開始」を押した時刻と同じ。Mac 側の画面にも同じ経過時間が出る。
+$sw = [Diagnostics.Stopwatch]::StartNew()
+Write-Host "開始（経過 0）。Mac 側の「自動撮影 開始」をいま押す。$StartDelay 秒後に PageDown を始めます。（中止: Ctrl + C）"
+for ($i = 1; $i -le $Count; $i++) {
+    $at = $StartDelay + ($i - 1) * $Interval            # i 回目の PageDown の経過秒（Mac 側の撮影は、これより T/2 早い）
+    $span = if ($i -eq 1) { $StartDelay } else { $Interval }
+    Wait-Until $sw $at $span "PC: 次の PageDown ($i / $Count)" "PageDown $i 回目"
+    $ws.SendKeys("{PGDN}")        # 前面のウィンドウに送られる
+    Write-Host ("PageDown {0} / {1}  経過 {2}" -f $i, $Count, (Format-Clock $sw.Elapsed.TotalSeconds))
+}
+Write-Progress -Activity "PC: 次の PageDown" -Completed
+if ($null -ne $oldBg) { $pd.ProgressBackgroundColor = $oldBg; $pd.ProgressForegroundColor = $oldFg }
+Write-Host "完了（経過 $(Format-Clock $sw.Elapsed.TotalSeconds)）。Mac 側が予定枚数まで撮れるのを待つ。"

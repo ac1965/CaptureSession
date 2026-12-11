@@ -221,11 +221,11 @@ struct ContentView: View {
                         ProgressSection()
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                GroupBox("自動撮影") {
-                    AutoCaptureControls().frame(maxWidth: .infinity, alignment: .leading)
-                }
                 GroupBox("OCR") {
                     OCRControls().frame(maxWidth: .infinity, alignment: .leading)
+                }
+                GroupBox("自動撮影") {
+                    AutoCaptureControls().frame(maxWidth: .infinity, alignment: .leading)
                 }
                 GroupBox("キャプチャ操作") {
                     VStack(alignment: .leading) {
